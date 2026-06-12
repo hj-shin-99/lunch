@@ -90,7 +90,7 @@ export function initializeMap(
     zoom,
   })
 
-  console.log('Naver map initialized')
+  console.log('Naver map initialized', map)
   return map
 }
 

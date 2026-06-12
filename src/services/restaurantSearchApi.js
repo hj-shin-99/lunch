@@ -36,6 +36,8 @@ export async function fetchNearbyRestaurants({ area, category = '전체', keywor
         status: 'fallback',
         message: `검색 API 실패 · 샘플 데이터 사용 중`,
         detail: data.message ? `${data.message}${data.detail ? ` (${data.detail})` : ''}` : '',
+        totalCount: data.count ?? data.restaurants?.length ?? 0,
+        geocodedCount: data.geocodedCount ?? 0,
       }
     }
 
@@ -46,6 +48,8 @@ export async function fetchNearbyRestaurants({ area, category = '전체', keywor
         status: 'empty',
         message: '검색 결과 없음 · 샘플 데이터 사용 중',
         detail: '',
+        totalCount: 0,
+        geocodedCount: 0,
       }
     }
 
@@ -55,6 +59,10 @@ export async function fetchNearbyRestaurants({ area, category = '전체', keywor
       status: 'success',
       message: `검색 완료 · ${data.restaurants.length}개 결과`,
       detail: '',
+      totalCount: data.count ?? data.restaurants.length,
+      geocodedCount: data.geocodedCount ?? data.restaurants.filter(
+        (restaurant) => restaurant.latitude && restaurant.longitude,
+      ).length,
     }
   } catch (error) {
     console.error('Restaurant search request failed:', error)
@@ -64,6 +72,8 @@ export async function fetchNearbyRestaurants({ area, category = '전체', keywor
       status: 'fallback',
       message: '검색 API 실패 · 샘플 데이터 사용 중',
       detail: error instanceof Error ? error.message : 'Unknown error',
+      totalCount: 0,
+      geocodedCount: 0,
     }
   }
 }

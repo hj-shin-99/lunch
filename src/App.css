@@ -66,7 +66,7 @@
 
 .area-form {
   display: grid;
-  grid-template-columns: 1fr auto auto;
+  grid-template-columns: 1fr 140px auto auto;
   gap: 12px;
   align-items: end;
 }
@@ -80,7 +80,8 @@
   text-align: left;
 }
 
-.field input {
+.field input,
+.field select {
   width: 100%;
   min-height: 46px;
   padding: 0 14px;
@@ -89,6 +90,10 @@
   color: #352a22;
   background: #fffaf3;
   font: inherit;
+}
+
+.field input[readonly] {
+  cursor: pointer;
 }
 
 .guide-text {
@@ -152,45 +157,15 @@
   font-size: 13px;
 }
 
-.address-result {
-  margin-top: 14px;
-  padding: 14px;
-  border: 1px solid #f0dfcc;
-  border-radius: 18px;
-  color: #8a4a2d;
-  background: #fff7ec;
-}
-
-.address-result.success {
+.selected-location {
+  margin: 10px 0 0;
   color: #315f45;
-  background: #eef8f0;
-  border-color: #cde8d2;
+  font-size: 14px;
+  font-weight: 800;
 }
 
-.address-result strong {
-  display: block;
-  margin-bottom: 8px;
-}
-
-.address-result dl {
-  display: grid;
-  gap: 6px;
-  margin: 0;
-}
-
-.address-result div {
-  display: grid;
-  grid-template-columns: 110px 1fr;
-  gap: 8px;
-}
-
-.address-result dt,
-.address-result dd {
-  margin: 0;
-}
-
-.address-result dt {
-  font-weight: 900;
+.selected-location.warning {
+  color: #a0652e;
 }
 
 .category-grid {
@@ -386,6 +361,8 @@ a:focus-visible {
 .naver-map {
   position: absolute;
   inset: 0;
+  width: 100%;
+  height: 100%;
 }
 
 .map-placeholder {
@@ -413,6 +390,16 @@ a:focus-visible {
   font-weight: 800;
 }
 
+.map-debug {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 14px;
+  margin-top: 10px;
+  color: #7c6c5f;
+  font-size: 12px;
+  font-weight: 800;
+}
+
 @media (max-width: 860px) {
   .app-shell {
     width: min(100% - 24px, 640px);
@@ -425,10 +412,6 @@ a:focus-visible {
 
   .area-form,
   .category-grid {
-    grid-template-columns: 1fr;
-  }
-
-  .address-result div {
     grid-template-columns: 1fr;
   }
 

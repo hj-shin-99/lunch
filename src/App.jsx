@@ -9,7 +9,7 @@ import {
   loadNaverMapScript,
 } from './services/naverMap'
 import { fetchNearbyRestaurants } from './services/restaurantSearchApi'
-import { hasCoordinates } from './utils/distance'
+import { calculateDistanceMeters, formatDistance, hasCoordinates } from './utils/distance'
 
 const STORAGE_KEYS = {
   currentArea: 'lunch-current-area',
@@ -17,6 +17,13 @@ const STORAGE_KEYS = {
 }
 const naverMapClientId = import.meta.env.VITE_NAVER_MAP_CLIENT_ID
 const DAUM_POSTCODE_SCRIPT_ID = 'daum-postcode-script'
+const radiusOptions = [
+  { label: '300m', value: '300' },
+  { label: '500m', value: '500' },
+  { label: '1km', value: '1000' },
+  { label: '2km', value: '2000' },
+  { label: '제한 없음', value: 'none' },
+]
 
 function loadStorage(key, fallback) {
   try {
@@ -46,6 +53,30 @@ function pickRandomRestaurant(restaurants, previousId) {
   return pool[Math.floor(Math.random() * pool.length)]
 }
 
+function filterRestaurantsByRadius(restaurants, originLocation, radius) {
+  return restaurants
+    .map((restaurant) => {
+      const distanceMeters = calculateDistanceMeters(originLocation, restaurant)
+
+      return {
+        ...restaurant,
+        distanceMeters,
+        distanceLabel: distanceMeters ? formatDistance(distanceMeters) : '',
+      }
+    })
+    .filter((restaurant) => {
+      if (radius === 'none') {
+        return true
+      }
+
+      return restaurant.distanceMeters !== null && restaurant.distanceMeters <= Number(radius)
+    })
+}
+
+function getRadiusLabel(radius) {
+  return radiusOptions.find((option) => option.value === radius)?.label ?? '500m'
+}
+
 function getMapMessage(mapStatus) {
   if (mapStatus === 'missing-key') {
     return '지도 API 키를 설정하면 지도를 볼 수 있습니다.'
@@ -56,14 +87,14 @@ function getMapMessage(mapStatus) {
   }
 
   if (mapStatus === 'no-coordinates') {
-    return '좌표 정보가 없어 지도를 표시할 수 없습니다.'
+    return '주소 검색 후 지도를 표시합니다.'
   }
 
   if (mapStatus === 'loading') {
     return '지도를 불러오는 중입니다.'
   }
 
-  return '지역을 검색하면 네이버 지도에 추천 식당을 표시합니다.'
+  return '주소 검색 후 지도를 표시합니다.'
 }
 
 async function fetchGeocode(query) {
@@ -111,14 +142,17 @@ function App() {
   const [currentArea, setCurrentArea] = useState(() => loadStorage(STORAGE_KEYS.currentArea, ''))
   const [recentAreas, setRecentAreas] = useState(() => loadStorage(STORAGE_KEYS.recentAreas, []))
   const [activeCategory, setActiveCategory] = useState('전체')
+  const [allRestaurants, setAllRestaurants] = useState([])
   const [restaurants, setRestaurants] = useState([])
   const [recommendation, setRecommendation] = useState(null)
   const [areaLocation, setAreaLocation] = useState(null)
   const [confirmedLocation, setConfirmedLocation] = useState(null)
   const [addressStatus, setAddressStatus] = useState('')
+  const [radius, setRadius] = useState('none')
   const [previousId, setPreviousId] = useState(null)
   const [apiStatus, setApiStatus] = useState('지역 검색 전')
   const [apiDetail, setApiDetail] = useState('')
+  const [searchCounts, setSearchCounts] = useState({ total: 0, geocoded: 0, candidates: 0 })
   const [mapLoadStatus, setMapLoadStatus] = useState('idle')
   const [mapDetail, setMapDetail] = useState('')
   const isSearching = apiStatus === '검색 중'
@@ -139,6 +173,16 @@ function App() {
 
     setRecommendation(nextRecommendation)
     setPreviousId(nextRecommendation?.id ?? null)
+  }
+
+  function applyRadiusAndRecommend(nextRestaurants, originLocation, nextRadius = radius) {
+    const nextCandidates = filterRestaurantsByRadius(nextRestaurants, originLocation, nextRadius)
+
+    setAllRestaurants(nextRestaurants)
+    setRestaurants(nextCandidates)
+    recommendFromList(nextCandidates)
+    setSearchCounts((currentCounts) => ({ ...currentCounts, candidates: nextCandidates.length }))
+    return nextCandidates
   }
 
   async function searchArea(category = activeCategory, area = currentArea) {
@@ -163,12 +207,33 @@ function App() {
     setMapDetail('')
 
     const result = await fetchNearbyRestaurants({ area: nextArea, category })
+    const nextOriginLocation = confirmedLocation?.address === nextArea
+      ? confirmedLocation
+      : result.areaLocation
+    const nextRestaurants = applyRadiusAndRecommend(result.restaurants, nextOriginLocation)
 
-    setAreaLocation(result.areaLocation)
-    setRestaurants(result.restaurants)
+    setAreaLocation(nextOriginLocation)
     setApiStatus(result.message)
     setApiDetail(result.detail)
-    recommendFromList(result.restaurants)
+    setSearchCounts({
+      total: result.totalCount ?? result.restaurants.length,
+      geocoded: result.geocodedCount ?? result.restaurants.filter(hasCoordinates).length,
+      candidates: nextRestaurants.length,
+    })
+  }
+
+  function handleRadiusChange(event) {
+    const nextRadius = event.target.value
+    setRadius(nextRadius)
+
+    if (allRestaurants.length === 0 || !areaLocation) {
+      return
+    }
+
+    const nextRestaurants = filterRestaurantsByRadius(allRestaurants, areaLocation, nextRadius)
+    setRestaurants(nextRestaurants)
+    recommendFromList(nextRestaurants)
+    setSearchCounts((currentCounts) => ({ ...currentCounts, candidates: nextRestaurants.length }))
   }
 
   async function handleAddressSearch() {
@@ -189,7 +254,9 @@ function App() {
             const location = await fetchGeocode(selectedAddress)
             setConfirmedLocation(location)
             setAreaLocation(location)
-            setAddressStatus('주소 확인 완료')
+            setCurrentArea(selectedAddress)
+            setAddressStatus('')
+            setMapLoadStatus('loading')
           } catch (error) {
             console.error('Address geocoding failed:', error)
             setConfirmedLocation(null)
@@ -206,7 +273,7 @@ function App() {
 
   function handleAreaSearch(event) {
     event?.preventDefault()
-    searchArea(activeCategory, confirmedLocation?.query || areaInput)
+    searchArea(activeCategory, confirmedLocation?.address || areaInput)
   }
 
   function removeRecentArea(area) {
@@ -226,13 +293,21 @@ function App() {
 
   useEffect(() => {
     let cancelled = false
+    const timeoutId = setTimeout(() => {
+      if (!cancelled) {
+        setMapLoadStatus('failed')
+        setMapDetail('지도 로딩 시간이 초과되었습니다.')
+      }
+    }, 10000)
 
     if (!hasMapKey || (!hasAreaCoordinates && !hasRestaurantCoordinates)) {
+      clearTimeout(timeoutId)
       return undefined
     }
 
     loadNaverMapScript(naverMapClientId)
       .then((maps) => {
+        clearTimeout(timeoutId)
         if (cancelled || !maps || !mapContainerRef.current) {
           return
         }
@@ -280,6 +355,7 @@ function App() {
         setMapDetail('')
       })
       .catch((error) => {
+        clearTimeout(timeoutId)
         console.error('Naver map load failed:', error)
         setMapLoadStatus('failed')
         setMapDetail(error instanceof Error ? error.message : '지도 로드 실패')
@@ -287,6 +363,7 @@ function App() {
 
     return () => {
       cancelled = true
+      clearTimeout(timeoutId)
     }
   }, [areaLocation, currentArea, hasAreaCoordinates, hasMapKey, hasRestaurantCoordinates, recommendation])
 
@@ -311,13 +388,18 @@ function App() {
             <input
               type="text"
               value={areaInput}
-              onChange={(event) => {
-                setAreaInput(event.target.value)
-                setConfirmedLocation(null)
-                setAddressStatus('')
-              }}
-              placeholder="예) 신사역 / 서울 강남구 도산대로 123 / 강남역 11번 출구 / 건물명 + 지역명"
+              readOnly
+              onClick={handleAddressSearch}
+              placeholder="주소 검색 버튼을 눌러 위치를 선택해주세요."
             />
+          </label>
+          <label className="field radius-field">
+            검색 반경
+            <select value={radius} onChange={handleRadiusChange}>
+              {radiusOptions.map((option) => (
+                <option key={option.value} value={option.value}>{option.label}</option>
+              ))}
+            </select>
           </label>
           <button type="button" className="button secondary" onClick={handleAddressSearch}>
             주소 검색
@@ -327,30 +409,10 @@ function App() {
           </button>
         </form>
         <p className="guide-text">
-          정확한 추천을 위해 역명, 도로명 주소, 건물명+지역명을 함께 입력하면 좋아요.
+          정확한 추천을 위해 주소 검색에서 위치를 선택한 뒤 식당을 찾아주세요.
         </p>
         {addressStatus ? (
-          <div className={confirmedLocation ? 'address-result success' : 'address-result'}>
-            <strong>{addressStatus}</strong>
-            {confirmedLocation ? (
-              <dl>
-                <div>
-                  <dt>검색어</dt>
-                  <dd>{confirmedLocation.query}</dd>
-                </div>
-                <div>
-                  <dt>변환된 주소</dt>
-                  <dd>{confirmedLocation.address}</dd>
-                </div>
-                <div>
-                  <dt>위도/경도</dt>
-                  <dd>
-                    {confirmedLocation.latitude}, {confirmedLocation.longitude}
-                  </dd>
-                </div>
-              </dl>
-            ) : null}
-          </div>
+          <p className="selected-location warning">{addressStatus}</p>
         ) : null}
         {recentAreas.length > 0 ? (
           <div className="recent-block">
@@ -406,7 +468,10 @@ function App() {
           ))}
         </div>
         <div className="status-line">
-          <span>{apiStatus}</span>
+          <span>네이버 검색 결과: {searchCounts.total}개</span>
+          <span>좌표 변환 성공: {searchCounts.geocoded}개</span>
+          <span>현재 추천 후보: {searchCounts.candidates}개</span>
+          <span>검색 반경: {getRadiusLabel(radius)}</span>
           <span>{mapStatus === '지도 표시 완료' ? mapStatus : getMapMessage(mapStatus)}</span>
         </div>
         {apiDetail ? <p className="detail-text">{apiDetail}</p> : null}

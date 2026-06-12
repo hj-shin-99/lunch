@@ -73,21 +73,62 @@ function hasGeocodingKeys() {
 
 function getSearchQueries(area, category) {
   const term = CATEGORY_TERMS[category] ?? ''
+  const areaTerms = getAreaSearchTerms(area)
+  const queries = []
 
-  if (!term) {
-    return [`${area} 맛집`, `${area} 음식점`, `${area} 점심`]
+  areaTerms.forEach((areaTerm) => {
+    if (!term) {
+      queries.push(`${areaTerm} 맛집`, `${areaTerm} 음식점`, `${areaTerm} 점심`)
+      return
+    }
+
+    if (category === '카페') {
+      queries.push(`${areaTerm} 카페`, `${areaTerm} 카페 맛집`, `${areaTerm} 점심`, `${areaTerm} 맛집`)
+      return
+    }
+
+    queries.push(
+      `${areaTerm} ${term} 맛집`,
+      `${areaTerm} ${term} 음식점`,
+      `${areaTerm} 점심`,
+      `${areaTerm} 맛집`,
+    )
+  })
+
+  return [...new Set(queries)]
+}
+
+function getAreaSearchTerms(area) {
+  const terms = []
+  const station = area.match(/[가-힣A-Za-z0-9]+역/)?.[0]
+  const road = area.match(/[가-힣A-Za-z0-9]+(?:대로|로|길)/)?.[0]
+  const district = area.match(/[가-힣]+구/)?.[0]
+  const neighborhood = area.match(/[가-힣]+동/)?.[0]
+  const roadTerm = road?.replace(/\d+길$/, '').replace(/\d+$/, '')
+
+  if (station) {
+    terms.push(station)
   }
 
-  if (category === '카페') {
-    return [`${area} 카페`, `${area} 카페 맛집`, `${area} 점심`, `${area} 맛집`]
+  if (roadTerm?.includes('대로')) {
+    terms.push(roadTerm)
   }
 
-  return [
-    `${area} ${term} 맛집`,
-    `${area} ${term} 음식점`,
-    `${area} 점심`,
-    `${area} 맛집`,
-  ]
+  if (district) {
+    terms.push(district)
+  }
+
+  if (neighborhood) {
+    terms.push(neighborhood)
+  }
+
+  if (roadTerm && !roadTerm.includes('대로')) {
+    terms.push(roadTerm)
+  }
+
+  terms.push(area)
+
+  return [...new Set(terms.filter(Boolean))]
 }
 
 function getCoordinatesFromSearchItem(item) {
@@ -121,14 +162,18 @@ function getFallbackRestaurants(category) {
 }
 
 function createFailureResponse({ error, category, areaLocation }) {
+  const restaurants = getFallbackRestaurants(category)
+
   return {
     success: false,
     errorType: error.errorType,
     message: error.message,
     detail: error.detail,
     fallback: true,
-    restaurants: getFallbackRestaurants(category),
+    restaurants,
     areaLocation,
+    count: restaurants.length,
+    geocodedCount: restaurants.filter((restaurant) => restaurant.latitude && restaurant.longitude).length,
   }
 }
 
@@ -324,12 +369,16 @@ app.get('/api/restaurants', async (request, response) => {
     const restaurants = await Promise.all(
       items.map((item, index) => normalizeRestaurant(item, index, category)),
     )
+    const geocodedCount = restaurants.filter(
+      (restaurant) => restaurant.latitude && restaurant.longitude,
+    ).length
 
     response.json({
       success: true,
       restaurants,
       areaLocation,
       count: restaurants.length,
+      geocodedCount,
       fallback: false,
     })
   } catch (error) {
