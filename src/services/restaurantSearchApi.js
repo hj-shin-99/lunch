@@ -1,61 +1,69 @@
 import { restaurants as sampleRestaurants } from '../data/restaurants'
-import { applyDistanceFromOrigin } from '../utils/distance'
 
-function getFallbackRestaurants(category, areaLocation) {
+function getFallbackRestaurants(category) {
+  const normalizedCategory = category === '카페' ? '카페/간단식' : category
   const filteredRestaurants =
-    category === '전체'
+    normalizedCategory === '전체'
       ? sampleRestaurants
-      : sampleRestaurants.filter((restaurant) => restaurant.category === category)
+      : sampleRestaurants.filter((restaurant) => restaurant.category === normalizedCategory)
 
-  const restaurants = filteredRestaurants.map((restaurant) => ({
-    ...restaurant,
-    source: restaurant.source ?? 'mock',
+  return filteredRestaurants.map((restaurant) => ({
+    id: `sample-${restaurant.id}`,
+    name: restaurant.name,
+    category: category === '카페' ? '카페' : restaurant.category,
+    mainMenus: restaurant.mainMenus,
+    address: restaurant.address,
+    latitude: restaurant.latitude,
+    longitude: restaurant.longitude,
+    mapUrl: restaurant.mapUrl,
+    source: 'mock',
   }))
-
-  return applyDistanceFromOrigin(restaurants, areaLocation)
 }
 
-export async function fetchNearbyRestaurants({
-  area,
-  keyword = '점심',
-  category = '전체',
-} = {}) {
-  const params = new URLSearchParams({ keyword, category, area })
+export async function fetchNearbyRestaurants({ area, category = '전체', keyword = '점심' }) {
+  const params = new URLSearchParams({ area, category, keyword })
 
   try {
     const response = await fetch(`/api/restaurants?${params.toString()}`)
-
-    if (!response.ok) {
-      throw new Error(`Restaurant search failed: ${response.status}`)
-    }
-
     const data = await response.json()
-    const restaurants = data.restaurants ?? []
     const areaLocation = data.areaLocation ?? { name: area, address: area }
 
-    if (restaurants.length === 0) {
+    if (!response.ok) {
+      console.error('Restaurant search API failed:', data)
       return {
         areaLocation,
-        restaurants: getFallbackRestaurants(category, areaLocation),
+        restaurants: data.restaurants?.length ? data.restaurants : getFallbackRestaurants(category),
+        status: 'fallback',
+        message: `검색 API 실패 · 샘플 데이터 사용 중`,
+        detail: data.message ? `${data.message}${data.detail ? ` (${data.detail})` : ''}` : '',
+      }
+    }
+
+    if (!data.restaurants?.length) {
+      return {
+        areaLocation,
+        restaurants: getFallbackRestaurants(category),
         status: 'empty',
-        message: '검색 결과 없음',
+        message: '검색 결과 없음 · 샘플 데이터 사용 중',
+        detail: '',
       }
     }
 
     return {
       areaLocation,
-      restaurants,
+      restaurants: data.restaurants,
       status: 'success',
-      message: '검색 완료',
+      message: `검색 완료 · ${data.restaurants.length}개 결과`,
+      detail: '',
     }
-  } catch {
-    const areaLocation = { name: area, address: area }
-
+  } catch (error) {
+    console.error('Restaurant search request failed:', error)
     return {
-      areaLocation,
-      restaurants: getFallbackRestaurants(category, areaLocation),
+      areaLocation: { name: area, address: area },
+      restaurants: getFallbackRestaurants(category),
       status: 'fallback',
-      message: 'API 실패, 샘플 데이터 사용 중',
+      message: '검색 API 실패 · 샘플 데이터 사용 중',
+      detail: error instanceof Error ? error.message : 'Unknown error',
     }
   }
 }

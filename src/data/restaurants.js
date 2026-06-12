@@ -1,14 +1,11 @@
 export const categories = [
   '전체',
   '한식',
-  '양식',
   '중식',
   '일식',
+  '양식',
   '분식',
-  '고기',
-  '국밥/찌개',
-  '면/덮밥',
-  '카페/간단식',
+  '카페',
 ]
 
 const restaurantLocations = [
